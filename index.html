@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cloudland – Uji Kamera</title>
+<style>
+body{margin:0;background:linear-gradient(#cfe8fb,#f8dfec);min-height:100vh;font:18px system-ui,sans-serif;color:#59406b;text-align:center}
+main{max-width:640px;margin:auto;padding:12px}
+h1{margin:4px;color:#b4527a;font-size:24px}
+.view{position:relative;background:#59406b;border-radius:20px;overflow:hidden;min-height:200px}
+video,canvas{display:block;width:100%;transform:scaleX(-1)}
+canvas{position:absolute;left:0;top:0}
+.card{background:#fffaf3;border-radius:20px;padding:10px;margin:10px 0}
+#move{font-size:34px;font-weight:700;color:#b4527a}
+button{font:inherit;border:0;border-radius:16px;padding:12px 18px;margin:4px;background:#b4527a;color:#fff}
+button.alt{background:#e6d8f5;color:#59406b}
+</style></head><body><main>
+<h1>Uji Kamera Cloudland</h1>
+<div class="card"><div id="status">Tekan "Nyalakan kamera".</div><div id="move">–</div></div>
+<button id="start">Nyalakan kamera</button><button id="cal" disabled>Kalibrasi</button><button id="reset" class="alt">Ulangi</button>
+<div class="view"><video id="video" playsinline muted></video><canvas id="canvas"></canvas></div>
+<div class="card" id="counts"></div>
+<div class="card" id="speed">Waktu proses: –</div>
+</main>
+<script type="module">
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const $ = id => document.getElementById(id);
+const video = $('video'), canvas = $('canvas'), g = canvas.getContext('2d');
+const NAMES = { kiri: 'Condong kiri', kanan: 'Condong kanan', lompat: 'Lompat', jongkok: 'Jongkok', jalan: 'Jalan di tempat' };
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+let landmarker, base, samples, waitUntil = 0, counts, last, steps, lastLeg, lastTime = -1, frames = 0, since = performance.now();
+
+function reset() {
+  base = null; samples = null; last = ''; steps = []; lastLeg = 0; waitUntil = 0;
+  counts = Object.fromEntries(Object.keys(NAMES).map(k => [k, 0]));
+  showCounts(); $('move').textContent = '–';
+}
+function showCounts() {
+  $('counts').textContent = Object.entries(NAMES).map(([k, n]) => `${n}: ${counts[k]}`).join(' • ');
+}
+reset();
+$('reset').onclick = reset;
+$('cal').onclick = () => { reset(); waitUntil = performance.now() + 5000; samples = []; };
+
+$('start').onclick = async () => {
+  $('start').disabled = true;
+  try {
+    $('status').textContent = 'Membuka kamera…';
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+    await video.play();
+    $('status').textContent = 'Memuat pelacak tubuh…';
+    const { FilesetResolver, PoseLandmarker } = await import(CDN + '/vision_bundle.mjs');
+    const files = await FilesetResolver.forVisionTasks(CDN + '/wasm');
+    const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', numPoses: 1 });
+    landmarker = await make('GPU').catch(() => make('CPU'));
+    $('cal').disabled = false;
+    navigator.wakeLock?.request('screen').catch(() => {});
+    loop();
+  } catch (e) {
+    $('status').textContent = 'Gagal: ' + e.message;
+    video.srcObject?.getTracks().forEach(t => t.stop());
+    $('start').disabled = false;
+  }
+};
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (video.currentTime === lastTime || !video.videoWidth) return;
+  lastTime = video.currentTime;
+  const t0 = performance.now();
+  const pose = landmarker.detectForVideo(video, t0).landmarks[0];
+  const ms = performance.now() - t0;
+  frames++;
+  if (t0 - since > 1000) {
+    $('speed').textContent = `Waktu proses: ${Math.round(ms)} ms • ${Math.round(frames * 1000 / (t0 - since))} gambar/detik`;
+    frames = 0; since = t0;
+  }
+  draw(pose);
+  analyse(pose, t0);
+}
+
+function draw(pose) {
+  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  }
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  if (!pose) return;
+  g.strokeStyle = '#ffd45c'; g.fillStyle = '#ff7fa8'; g.lineWidth = 5;
+  for (const [a, b] of BONES) {
+    g.beginPath();
+    g.moveTo(pose[a].x * canvas.width, pose[a].y * canvas.height);
+    g.lineTo(pose[b].x * canvas.width, pose[b].y * canvas.height);
+    g.stroke();
+  }
+  for (const i of new Set(BONES.flat())) {
+    g.beginPath(); g.arc(pose[i].x * canvas.width, pose[i].y * canvas.height, 6, 0, 7); g.fill();
+  }
+}
+
+function analyse(pose, now) {
+  const seen = pose && [11,12,23,24,25,26,27,28].every(i => pose[i].visibility > 0.5 && pose[i].y < 1);
+  if (!seen) {
+    $('status').textContent = pose ? 'Mundur sedikit, seluruh badan harus terlihat.' : 'Belum ada orang terlihat.';
+    $('move').textContent = '–'; last = '';
+    return;
+  }
+  const x = i => pose[i].x * video.videoWidth, y = i => pose[i].y * video.videoHeight;
+  const mid = (f, a, b) => (f(a) + f(b)) / 2;
+  const p = { sx: mid(x, 11, 12), sy: mid(y, 11, 12), hy: mid(y, 23, 24), kl: y(25), kr: y(26), al: y(27), ar: y(28) };
+  p.torso = p.hy - p.sy;
+
+  if (samples) {
+    if (now < waitUntil) {
+      $('status').textContent = `Berdiri tegak di tengah… ${Math.ceil((waitUntil - now) / 1000)}`;
+      return;
+    }
+    samples.push(p);
+    $('status').textContent = 'Jangan bergerak dulu…';
+    if (samples.length >= 30) {
+      base = {};
+      for (const k in p) base[k] = samples.reduce((s, q) => s + q[k], 0) / samples.length;
+      samples = null;
+    }
+    return;
+  }
+  if (!base) { $('status').textContent = 'Badan terlacak. Tekan "Kalibrasi".'; return; }
+  if (Math.abs(p.torso / base.torso - 1) > 0.3) { $('status').textContent = 'Jarak berubah. Kembali ke posisi awal atau kalibrasi lagi.'; }
+  else $('status').textContent = 'Badan terlacak ✓';
+
+  const u = base.torso;
+  const up = k => (base[k] - p[k]) / u;           // how far a point has risen
+  const side = (p.sx - base.sx) / u;              // positive = the child's own left
+  const jumping = up('hy') > 0.15 && up('al') > 0.12 && up('ar') > 0.12;
+  const squatting = up('hy') < -0.3;
+
+  // marching: knees lifted one after the other
+  const lift = up('kl') - up('kr');
+  const leg = lift > 0.18 ? 1 : lift < -0.18 ? -1 : 0;
+  if (leg && leg !== lastLeg && !jumping && !squatting) { steps.push(now); lastLeg = leg; }
+  steps = steps.filter(t => now - t < 2000);
+
+  const move = jumping ? 'lompat' : squatting ? 'jongkok' : steps.length >= 3 ? 'jalan'
+    : side > 0.35 ? 'kiri' : side < -0.35 ? 'kanan' : '';
+  if (move && move !== last) { counts[move]++; showCounts(); }
+  last = move;
+  $('move').textContent = move ? NAMES[move] : 'Berdiri';
+}
+</script></body></html>
+Displaying kode-kamera.txt.
