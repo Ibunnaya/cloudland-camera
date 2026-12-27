@@ -276,6 +276,7 @@ addEventListener('resize', resize); resize();
 const clock = new THREE.Clock(); let warned = false;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05) * (window.slow || 1), playing = s.mode === 'play', preview = s.mode === 'menu';
+  if (window.hubFrame?.(dt)) return;
   if (playing) {
     const before = s.dist; S.step(s, dt); const dz = s.dist - before; scroll(dz);
     if ((next -= dz) <= 0) { spawn(); next = Math.max(14, 26 - s.dist / 60); warned = false; }
@@ -323,10 +324,136 @@ if (window.Peer) {
   peer.on('error', () => say('Kamera gagal tersambung. Muat ulang halaman.'));
   peer.on('connection', c => {
     c.on('open', () => { window.slow = 0.65; say('Kamera tersambung ✓'); });
-    c.on('data', window.onPose);
+    c.on('data', m => window.onPose(m));
     c.on('close', () => { window.slow = 1; pose = ''; actions.pause(); say('Kode kamera: ' + code); });
   });
 } else say('Kamera tidak tersedia.');
+// Cloudland Plaza. Appended inside the game bundle; reuses its character, save data, renderer and camera link.
+const world = new THREE.Scene(); world.background = new THREE.Color('#cde6fb'); world.fog = new THREE.Fog('#f3dcef', 30, 75);
+world.add(new THREE.HemisphereLight('#fff7ee', '#bda6dc', 2.2));
+const sunH = new THREE.DirectionalLight('#ffe8d0', 1.2); sunH.position.set(5, 10, 6); world.add(sunH);
+const floaty = [], spots = [];
+const at = (x, z) => { const g = new THREE.Group(); g.position.set(x, 0, z); world.add(g); return g; };
+const island = at(0, 0); mesh(island, tube, '#cdeedf', 0, -.5, 0, 17, 1, 17); mesh(island, tube, '#f5cbd8', 0, -2, 0, 14, 2, 14);
+for (let z = 7; z > -12; z -= 1.2) mesh(island, tube, '#fff0c9', 0, .02, z, 1.1, .05, .55);
+const castle = at(0, -14); [[-3, 4], [-1.5, 5.5], [0, 7], [1.5, 5.5], [3, 4]].forEach(([x, h]) => { mesh(castle, tube, '#fbe3ea', x, h / 2, 0, .9, h, .9); mesh(castle, cone, '#a98bd0', x, h + 1, 0, 1.2, 2, 1.2); });
+for (let i = 0; i < 22; i++) { const a = i * .29, c = at(Math.cos(a * 7) * (19 + i % 4 * 3), Math.sin(a * 7) * (19 + i % 3 * 3)); mesh(c, ball, '#ffffff', 0, -1 + i % 5, 0, 2.5, 1, 1.8); floaty.push(c); }
+for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, f = at(Math.cos(a) * 15.5, Math.sin(a) * 15.5); mesh(f, ball, i % 2 ? '#f3a9bd' : '#c9b2ea', 0, .35, 0, .35); mesh(f, ball, '#ffe7a3', 0, .65, 0, .13); }
+const ISLANDS = [['Pulau Lari Permen', 0, -9, '#f27fa0'], ['Taman Cahaya Bintang', -9, -5, '#ffd45c'], ['Pulau Cermin Ajaib', 9, -5, '#8fc7f0'], ['Pulau Jembatan Permen', 11, 3, '#8fd6c4']];
+ISLANDS.forEach(([name, x, z, c], i) => { const g = at(x, z); mesh(g, ring, c, 0, .2, 0, 1.6); mesh(g, ball, c, 0, 2, 0, .3); floaty.push(g); spots.push({ x, z, name, fn: () => enter(i) }); });
+function house(x, z, wall, roof, name, fn) { const g = at(x, z); mesh(g, tube, wall, 0, 1, 0, 1.4, 2, 1.4); mesh(g, cone, roof, 0, 2.7, 0, 1.9, 1.4, 1.9); spots.push({ x, z: z + 1.8, name, fn }); }
+house(-10, 4, '#fff0c9', '#e58fab', 'Butik Awan', () => shop());
+house(-5, 9, '#d8c6f0', '#8fd6c4', 'Rumah Awan', () => shop(true));
+const board = at(5, 7); mesh(board, tube, '#c9825b', 0, .6, 0, .12, 1.2, .12); mesh(board, ball, '#fff0c9', 0, 1.6, 0, 1, .7, .15); spots.push({ x: 5, z: 7, name: 'Papan Misi', fn: () => missions() });
+const sparkle = []; for (let i = 0; i < 8; i++) { const st = createStar(); st.position.set(Math.cos(i) * 7, 2.5 + i % 3, Math.sin(i) * 7 - 3); world.add(st); sparkle.push(st); }
+
+// progress
+save.wallet ??= 0; save.owned ??= []; save.wear ??= {}; save.useCam ??= true;
+const today = () => new Date().toLocaleDateString('sv');
+const daily = () => { if (save.daily?.date !== today()) save.daily = { date: today(), stars: 0, runs: 0, visits: 0, dodged: 0, paid: [] }; return save.daily; };
+const MISSIONS = [['stars', 15, 'Kumpulkan 15 bintang'], ['runs', 1, 'Selesaikan satu petualangan'], ['visits', 1, 'Kunjungi satu pulau'], ['dodged', 5, 'Hindari lima rintangan']];
+function progress(k, n) { const d = daily(); d[k] += n; for (const [key, goal] of MISSIONS) if (d[key] >= goal && !d.paid.includes(key)) { d.paid.push(key); save.wallet += 10; toast('Misi selesai! +10 bintang'); } persist(); }
+
+// clothes (colour variants of the existing model) and home decorations
+const WEAR = { hijab: ['Hijab', ['#dea3b8', '#a98bd0', '#8fc7f0']], jaket: ['Jaket', ['#e491a9', '#9b7fd1', '#5fb8a5']], celana: ['Celana', ['#f3e3da', '#c9b2ea', '#b9d9f5']], sepatu: ['Sepatu', ['#e491a9', '#8fc7f0', '#ffc93c']] };
+const DECOR = { balon: ['Balon', '#ffc9a8', -7, 9], pohon: ['Pohon permen', '#b9e6d0', -3, 10] };
+function partOf(o) {
+  let p = o.parent; while (p && !p.name) p = p.parent;
+  const leg = /leg|knee|hips/.test(p?.name), c = o.userData.base;
+  if (c === 'dea3b8') return 'hijab';
+  if (c === 'e491a9') return leg ? 'sepatu' : 'jaket';
+  if (c === 'f3e3da' && leg) return 'celana';
+}
+function dress() {
+  hero.root.traverse(o => { if (!o.material?.color?.getHexString) return; o.userData.base ??= o.material.color.getHexString(); const k = partOf(o); if (!k) return; o.material = o.material.clone(); o.material.color.set(save.wear[k] || '#' + o.userData.base); });
+  for (const id in DECOR) if (save.owned.includes(id) && !DECOR[id].made) { const [, c, x, z] = DECOR[id], g = at(x, z); mesh(g, tube, '#d6a789', 0, .8, 0, .08, 1.6, .08); mesh(g, ball, c, 0, 2, 0, .8); DECOR[id].made = true; }
+}
+function buy(id, price) {
+  if (!save.owned.includes(id)) { if (save.wallet < price) { toast('Bintangmu belum cukup.'); return false; } save.wallet -= price; save.owned.push(id); persist(); }
+  return true;
+}
+
+// interface
+const el = (css, parent = document.body) => { const d = document.createElement('div'); d.style.cssText = css; parent.append(d); return d; };
+const bar = el('position:fixed;top:10px;left:10px;right:10px;display:none;gap:8px;flex-wrap:wrap'), prompt_ = el('position:fixed;bottom:70px;left:0;right:0;text-align:center'), panel = el('position:fixed;inset:0;display:none;background:#59406b66;align-items:center;justify-content:center'), box = el('background:#fffaf3;border-radius:28px;padding:20px;width:min(420px,86vw);max-height:80vh;overflow:auto;display:flex;flex-direction:column;gap:8px', panel);
+function button(parent, text, fn) { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { b.blur(); fn(); }; parent.append(b); return b; }
+function open(title, items) { panel.style.display = 'flex'; box.innerHTML = ''; const h = document.createElement('h2'); h.textContent = title; box.append(h); items.forEach(([t, fn]) => button(box, t, fn)); button(box, 'Tutup', close); held.clear(); }
+const close = () => { panel.style.display = 'none'; };
+const wallet = button(bar, '', () => {});
+button(bar, 'Peta Dunia', () => map());
+const camBtn = button(bar, '', () => { save.useCam = !save.useCam; pose_ = ''; persist(); });
+button(bar, 'Menu utama', () => { leave(); actions.home(); });
+const map = () => open('Peta Dunia', ISLANDS.map(([n], i) => [(i ? '🔒 ' : '🍭 ') + n, () => enter(i)]));
+const missions = () => open('Misi Hari Ini', MISSIONS.map(([k, goal, t]) => [`${daily()[k] >= goal ? '✅' : '⭐'} ${t} (${Math.min(daily()[k], goal)}/${goal})`, () => {}]));
+function shop(home) {
+  const items = home
+    ? Object.entries(DECOR).map(([id, [n]]) => [save.owned.includes(id) ? `${n}: sudah dimiliki` : `${n}: 30 bintang`, () => { if (buy(id, 30)) { dress(); shop(true); } }])
+    : Object.entries(WEAR).flatMap(([k, [n, cols]]) => cols.map((c, i) => { const id = k + i, have = !i || save.owned.includes(id), on = (save.wear[k] || cols[0]) === c; return [`${n} ${['asli', 'warna 2', 'warna 3'][i]}: ${on ? 'dipakai' : have ? 'pakai' : '20 bintang'}`, () => { if (have || buy(id, 20)) { save.wear[k] = c; persist(); dress(); shop(); } }, c]; }));
+  open(home ? 'Rumah Awan' : 'Butik Awan', items);
+  if (!home) [...box.children].slice(1, -1).forEach((b, i) => b.style.borderColor = items[i][2]);
+}
+function enter(i) {
+  progress('visits', 1);
+  if (i) return open(ISLANDS[i][0], [['Petualangan baru segera dibuka!', () => {}]]);
+  leave(); actions.start();
+}
+
+// entering and leaving
+const me = { x: 0, z: 5, y: 0, vy: 0, duck: 0 }, held = new Set();
+let target = null, pose_ = '', near = null, cool = 0, run = null, seen = 0, lastMode = '';
+function go() { actions.home(); show(); s.mode = 'hub'; world.add(hero.root); close(); bar.style.display = 'flex'; held.clear(); target = null; daily(); persist(); }
+function leave() { close(); bar.style.display = 'none'; prompt_.innerHTML = ''; near = null; scene.add(hero.root); hero.root.position.set(0, 0, 0); }
+const jumpH = () => { if (!me.y) { me.vy = 9; sfx.jump(); } };
+const interact = () => { if (near && panel.style.display === 'none') near.fn(); };
+addEventListener('keydown', e => {
+  if (s.mode !== 'hub') return;
+  if (e.code === 'Escape') return panel.style.display === 'none' ? open('Jeda', []) : close();
+  if (e.code === 'KeyM') return map();
+  if (panel.style.display !== 'none') return;
+  if (/Arrow|Key[WASD]|Space/.test(e.code)) e.preventDefault();
+  held.add(e.code); target = null;
+  if (e.code === 'Space') jumpH();
+  if (e.code === 'KeyE' || e.code === 'Enter') { e.preventDefault(); interact(); }
+});
+addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', () => held.clear());
+const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+$('c').addEventListener('pointerdown', e => { if (s.mode !== 'hub') return; ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera); const p = ray.ray.intersectPlane(floor, new THREE.Vector3()); if (p) target = p; });
+const runnerPose = window.onPose;
+window.onPose = m => {
+  if (s.mode !== 'hub') return runnerPose?.(m);
+  if (!save.useCam) return;
+  pose_ = m;
+  if (m === 'hilang') { pose_ = ''; return toast('Badan tidak terlihat. Kamu tetap bisa memakai tombol.'); }
+  if (Date.now() < cool) return;
+  if (m === 'lompat') { cool = Date.now() + 900; jumpH(); }
+  if (m === 'jongkok') { cool = Date.now() + 1200; me.duck = .8; interact(); }
+};
+
+window.hubFrame = dt => {
+  if (run !== s) { run = s; seen = 0; }
+  if (s.stars > seen) { const n = s.stars - seen; seen = s.stars; save.wallet += n; progress('stars', n); }
+  if (s.mode === 'over' && lastMode === 'play') progress('runs', 1);
+  lastMode = s.mode;
+  if (s.mode === 'play') for (const o of items) if (o.userData.type !== 'star' && o.position.z > 1 && !o.userData.counted) { o.userData.counted = true; progress('dodged', 1); }
+  if (s.mode !== 'hub') return false;
+  const busy = panel.style.display !== 'none', cam = save.useCam ? pose_ : '';
+  const key = (...k) => k.some(c => held.has(c)) ? 1 : 0;
+  let vx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA') + (cam === 'kanan') - (cam === 'kiri');
+  let vz = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW') - (cam === 'jalan');
+  if (vx || vz) target = null;
+  else if (target && Math.hypot(target.x - me.x, target.z - me.z) > .3) { vx = target.x - me.x; vz = target.z - me.z; }
+  const len = busy ? 0 : Math.hypot(vx, vz);
+  if (len) { me.x += vx / len * 6 * dt; me.z += vz / len * 6 * dt; hero.root.rotation.y = Math.atan2(-vx, -vz); const r = Math.hypot(me.x, me.z); if (r > 15) { me.x *= 15 / r; me.z *= 15 / r; } }
+  me.vy -= 24 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (!me.y) me.vy = 0; me.duck = Math.max(0, me.duck - dt);
+  hero.root.position.set(me.x, me.y, me.z); hero.animate({ mode: 'hub', y: me.y, duck: me.duck }, dt, !!len);
+  const found = spots.find(p => Math.hypot(p.x - me.x, p.z - me.z) < 2) || null;
+  if (found !== near) { near = found; prompt_.innerHTML = ''; if (near) button(prompt_, `${near.name} (E atau jongkok)`, interact); }
+  floaty.forEach((g, i) => g.position.y = Math.sin(Date.now() / 900 + i) * .25); sparkle.forEach(st => st.rotation.y += dt * 2);
+  wallet.textContent = `⭐ ${save.wallet}`; camBtn.textContent = `Kamera: ${save.useCam ? 'aktif' : 'mati'}`;
+  camera.position.set(me.x, 8, me.z + 11); camera.lookAt(me.x, 1, me.z - 2); renderer.render(world, camera); return true;
+};
+for (const [id, text] of [['menu', 'Jelajahi Plaza'], ['pause', 'Kembali ke Plaza'], ['over', 'Kembali ke Plaza']]) button($(id), text, go);
+dress();
 })();
 </script></body></html>
-Displaying kode-game.txt.
+Displaying kode-game-v2.txt.
