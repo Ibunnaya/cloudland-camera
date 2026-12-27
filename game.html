@@ -1,0 +1,332 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>CLOUDLAND ADVENTURE</title><meta name="claude:search" content="Game lari 3D tiga jalur untuk anak, berlatar kerajaan kue di atas awan. Pemain melompat, menunduk, dan mengumpulkan bintang.">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
+<style>body{margin:0;overflow:hidden;font:17px Fredoka,system-ui,sans-serif;color:#59406b;touch-action:none}
+canvas{display:block}[hidden]{display:none!important}
+.card{position:fixed;left:4vw;top:50%;transform:translateY(-50%);width:min(340px,82vw);max-height:90vh;overflow:auto;background:#fffaf3ee;border-radius:28px;padding:24px;box-shadow:0 12px 40px #8a5f9a44;display:flex;flex-direction:column;gap:10px}
+h1,h2{margin:0;color:#b4527a;line-height:1.1}p{margin:0}
+button,input{font:inherit;color:inherit;border-radius:16px;border:2px solid #dccbee;padding:10px 14px;background:#fff}
+input{display:block;box-sizing:border-box;width:100%}
+button{cursor:pointer}button.main{background:#b4527a;border-color:#b4527a;color:#fff;font-weight:600}
+button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid #5b8fd6}
+#hud{position:fixed;inset:10px 10px auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#hud span{background:#fffaf3ee;padding:8px 14px;border-radius:16px}
+progress{flex:1;min-width:80px;accent-color:#b4527a}
+#toast{position:fixed;top:80px;width:100%;text-align:center;font-size:24px;font-weight:600;text-shadow:0 2px 6px #fff;pointer-events:none}
+@media(max-width:700px){.card{left:50%;top:auto;bottom:10px;transform:translateX(-50%);max-height:62vh}}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud" hidden><span>Skor <b id="score">0</b></span><span>Bintang <b id="stars">0</b></span><span>Jarak <b id="dist">0</b> m</span><progress id="prog" max="500" value="0"></progress><button data-a="pause">Jeda</button></div>
+<div id="toast" role="status"></div>
+<section id="menu" class="card"><h1>CLOUDLAND ADVENTURE</h1><p>Bergerak, jelajahi, dan tumbuh di Kerajaan Kue Awan.</p>
+<label>Namamu<input id="name" maxlength="16" placeholder="Tulis namamu"></label>
+<button class="main" data-a="start">Mulai Petualangan</button>
+<button disabled>Mode Aktivitas (segera hadir di Fase 3)</button>
+<button data-a="settings">Pengaturan</button><p id="best"></p></section>
+<section id="settings" class="card" hidden><h2>Pengaturan</h2>
+<label>Volume<input id="vol" type="range" min="0" max="1" step="0.05"></label>
+<button data-a="mute" id="mute"></button><button data-a="full">Layar penuh</button>
+<p>Panah kiri/kanan atau A/D: pindah jalur. Spasi: lompat. Panah bawah atau S: menunduk. Esc: jeda. Di tablet, geser layar.</p>
+<button class="main" data-a="close">Tutup</button></section>
+<section id="pause" class="card" hidden><h2>Yuk, istirahat sebentar.</h2><button class="main" data-a="resume">Lanjutkan</button><button data-a="start">Main Lagi</button><button data-a="settings">Pengaturan</button><button data-a="home">Menu utama</button></section>
+<section id="over" class="card" hidden><h2>Petualangan Selesai</h2><p id="result"></p><button class="main" data-a="start">Main Lagi</button><button data-a="home">Menu utama</button></section>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(()=>{
+const LANES = [-2.2, 0, 2.2];
+const GOAL = 500;
+const newState = () => ({ mode: 'menu', lane: 1, y: 0, vy: 0, duck: 0, dist: 0, stars: 0, done: false });
+const score = s => Math.floor(s.dist) + s.stars * 10;
+const speed = s => Math.min(11 + s.dist / 60, 24);
+const move = (s, d) => { s.lane = Math.max(0, Math.min(2, s.lane + d)); };
+function jump(s) { if (s.y > 0) return false; s.vy = 10; s.duck = 0; return true; }
+function duck(s) { s.duck = 0.7; if (s.y > 0) s.vy = -14; }
+function step(s, dt) {
+  s.vy -= 26 * dt; s.y = Math.max(0, s.y + s.vy * dt); if (!s.y) s.vy = 0;
+  s.duck = Math.max(0, s.duck - dt); s.dist += speed(s) * dt;
+}
+// low: jump over, high: duck under, tall: change lane
+const hits = (s, type) => type === 'low' ? s.y < 0.9 : type === 'high' ? !(s.duck > 0) : true;
+const S={LANES,GOAL,newState,score,speed,move,jump,duck,step,hits};
+const mats = {};
+const mat = c => mats[c] ??= new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 });
+function mesh(parent, geo, color, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx) {
+  const m = new THREE.Mesh(geo, mat(color)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m); return m;
+}
+const ball = new THREE.SphereGeometry(1, 24, 18);
+const tube = new THREE.CylinderGeometry(1, 1, 1, 24);
+const cone = new THREE.ConeGeometry(1, 1, 24);
+const pill = new THREE.CapsuleGeometry(1, 1, 8, 16);
+const ring = new THREE.TorusGeometry(1, 0.09, 8, 40, Math.PI);
+// Faces -z, so the gameplay camera sees her back.
+function createCharacter(){
+const T=THREE,mats={},M=c=>mats[c]??=new T.MeshStandardMaterial({color:c,roughness:.75,side:T.DoubleSide});
+const ball=new T.SphereGeometry(1,40,28),tube=new T.CylinderGeometry(1,1,1,32),pill=new T.CapsuleGeometry(1,1,8,24);
+function add(p,g,c,x=0,y=0,z=0,sx=1,sy=sx,sz=sx){const m=new T.Mesh(g,M(c));m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.castShadow=true;p.add(m);return m}
+const lathe=a=>new T.LatheGeometry(new T.SplineCurve(a.map(v=>new T.Vector2(...v))).getPoints(32),32);
+const ring=(r,t)=>new T.TorusGeometry(r,t,10,40);
+function joint(p,n,x,y,z=0){const g=new T.Group();g.name=n;g.position.set(x,y,z);p.add(g);return g}
+const HJ='#dea3b8',PINK='#e491a9',CREAM='#f3e3da',SKIN='#f4c3a6',WHITE='#fffaf8';
+const hero=new T.Group(),hips=joint(hero,'hips',0,.98),spine=joint(hips,'spine',0,0);
+add(hips,ball,CREAM,0,-.02,0,.21,.13,.16);
+// jacket, shirt, zip edges, hood, badge
+add(spine,lathe([[.25,.02],[.29,.08],[.27,.25],[.25,.4],[.19,.5],[.07,.55]]),PINK,0,0,0,1,1,.72);
+add(spine,ring(.262,.028),'#d67c98',0,.04,0,1,.72,1).rotation.x=Math.PI/2;
+add(spine,pill,CREAM,0,.26,.15,.095,.17,.06);
+for(const x of[-.1,.1])add(spine,tube,WHITE,x,.27,.2,.008,.42,.008);
+add(spine,ball,PINK,0,.4,-.15,.2,.14,.09);
+add(spine,ball,WHITE,.17,.36,.177,.028,.025,.012);for(const x of[.158,.182])add(spine,ball,WHITE,x,.392,.177,.009,.025,.008);
+// hijab drape front and pointed back
+add(spine,ball,HJ,0,.53,.03,.19,.11,.17);add(spine,ball,HJ,.04,.45,.13,.11,.12,.08);
+const tail=add(spine,new T.ConeGeometry(1,1,32),HJ,0,.39,-.2,.23,.36,.07);tail.rotation.x=Math.PI-.08;
+const head=joint(spine,'head',0,.75);
+add(head,ball,HJ,0,.015,-.025,.245,.27,.245);
+add(head,ball,SKIN,0,-.02,.1,.18,.208,.17);
+add(head,ring(.172,.022),HJ,0,-.015,.17,1,1.18,1);
+add(head,ring(.163,.011),WHITE,0,-.012,.183,1,1.18,1);
+for(const x of[-.068,.068]){
+ add(head,ball,WHITE,x,-.005,.255,.046,.05,.02);add(head,ball,'#5a2f22',x,-.008,.27,.032,.038,.012);add(head,ball,'#190c0a',x,-.008,.28,.018,.022,.006);add(head,ball,WHITE,x+.012,.008,.286,.008);
+ add(head,new T.TorusGeometry(.046,.006,6,20,2.4),'#3b221c',x,0,.272).rotation.z=.37;
+ add(head,new T.TorusGeometry(.046,.006,6,20,1.8),'#6e463a',x,.048,.262).rotation.z=.67;
+ add(head,ball,'#ee9e98',x*1.6,-.075,.232,.03,.018,.012)}
+add(head,ball,'#eeb498',0,-.05,.272,.018,.022,.018);
+add(head,new T.TorusGeometry(.038,.007,6,20,2),'#c0606c',0,-.072,.262).rotation.z=Math.PI+.57;
+for(const[s,n]of[[-1,'L'],[1,'R']]){
+ const a=joint(spine,'arm'+n,s*.26,.43);add(a,ball,CREAM,s*.01,-.02,0,.1);
+ add(a,lathe([[.075,-.25],[.11,-.18],[.1,-.05],[.08,.02]]),CREAM);
+ const e=joint(a,'elbow'+n,0,-.23);
+ add(e,lathe([[.06,-.21],[.115,-.15],[.105,-.06],[.077,.02]]),CREAM);add(e,tube,PINK,0,-.225,0,.064,.05,.064);
+ add(e,ball,SKIN,0,-.29,.005,.045,.065,.035);add(e,ball,SKIN,-s*.035,-.27,.025,.018,.035,.018);
+ for(const z of[-.022,.022]){add(a,tube,PINK,s*.104,-.12,z,.009,.22,.009);add(e,tube,PINK,s*.11,-.11,z,.009,.17,.009)}
+ const l=joint(hips,'leg'+n,s*.12,-.02);add(l,lathe([[.115,-.48],[.14,-.3],[.125,-.1],[.1,.04]]),CREAM);
+ add(l,ball,CREAM,s*.13,-.3,.01,.035,.11,.09);add(l,ball,'#ead6cd',s*.155,-.23,.01,.022,.028,.095);
+ const k=joint(l,'knee'+n,0,-.44);add(k,ball,CREAM,0,-.01,0,.115);
+ add(k,lathe([[.075,-.36],[.135,-.27],[.13,-.14],[.112,.03]]),CREAM);
+ add(k,ring(.072,.025),'#e6d0c6',0,-.36,0).rotation.x=Math.PI/2;add(k,tube,WHITE,0,-.41,0,.055,.09,.055);
+ add(k,ball,WHITE,0,-.45,.045,.095,.075,.165);add(k,ball,PINK,0,-.445,-.05,.099,.063,.08);add(k,ball,PINK,0,-.475,.14,.085,.04,.08);
+ add(k,ball,'#fdf1ee',0,-.505,.045,.105,.035,.18);
+ for(let i=0;i<3;i++)add(k,tube,PINK,0,-.39-i*.013,.07+i*.032,.006,.085,.006).rotation.z=Math.PI/2}
+// animation clips: pose(t 0..1) returns {joint:[x,y,z]} rotations and hip height y
+const S=Math.sin,TAU=Math.PI*2,joints=['hips','spine','head','armL','armR','elbowL','elbowR','legL','legR','kneeL','kneeR'];
+const base={armL:[0,0,-.14],armR:[0,0,.14]};
+const run=(t,lean=0)=>{const a=S(t*TAU),b=Math.cos(t*TAU);return{y:.98+.05*Math.abs(b),hips:[0,0,lean],spine:[.16,.08*a,lean],head:[-.08,0,-lean],armL:[.8*a,0,-.2],armR:[-.8*a,0,.2],elbowL:[-1.3],elbowR:[-1.3],legL:[-.85*a-.1],legR:[.85*a-.1],kneeL:[.25+1.2*Math.max(0,b)],kneeR:[.25+1.2*Math.max(0,-b)]}};
+const bend=(k,extra={})=>({y:.98-.47*k,spine:[.6*k],head:[-.4*k],legL:[-1.3*k],legR:[-1.3*k],kneeL:[2.2*k],kneeR:[2.2*k],armL:[-.8*k,0,-.14],armR:[-.8*k,0,.14],...extra});
+const clips={
+ Diam:[3,t=>({y:.98+.006*S(t*TAU),spine:[.015*S(t*TAU)],head:[0,.06*S(t*TAU)],...base})],
+ Lari:[.65,t=>run(t)],
+ Lompat:[1.3,t=>{if(t<.2)return bend(S(t/.2*Math.PI)*.55);if(t>.8)return bend(S((t-.8)/.2*Math.PI)*.55);const h=S((t-.2)/.6*Math.PI);return{y:.98+.6*h,spine:[.1*h],armL:[-.4*h,0,-.14-1.1*h],armR:[-.4*h,0,.14+1.1*h],legL:[-1.1*h],legR:[.25*h],kneeL:[1.6*h],kneeR:[1.3*h]}}],
+ Kiri:[.65,t=>run(t,.18)],Kanan:[.65,t=>run(t,-.18)],
+ Menunduk:[1.5,t=>bend(Math.min(1,S(t*Math.PI)*1.6))],
+ Rayakan:[1.2,t=>{const h=Math.abs(S(t*TAU));return{y:.98+.15*h,head:[-.1,0,.1*S(t*TAU)],armL:[0,0,-2.6],armR:[-.5,0,.5],elbowR:[-1.8],legL:[-.5*h],kneeL:[1.2*h],kneeR:[.2*h]}}],
+ Tertabrak:[1,t=>{const h=S(Math.min(1,t*2)*Math.PI);return{y:.98-.05*h,spine:[-.3*h],head:[.2*h,.2*h*S(t*30)],armL:[-.6*h,0,-.14-.6*h],armR:[-.6*h,0,.14+.6*h],kneeL:[.4*h],kneeR:[.4*h],legL:[-.2*h],legR:[-.2*h]}}]};
+function make(name,[dur,pose]){const n=32,times=[],frames=[];for(let i=0;i<=n;i++){times.push(dur*i/n);frames.push(pose(i/n))}
+ const q=new T.Quaternion(),e=new T.Euler(),tr=joints.map(j=>new T.QuaternionKeyframeTrack(j+'.quaternion',times,frames.flatMap(f=>{const r=f[j]||[];e.set(r[0]||0,r[1]||0,r[2]||0);return q.setFromEuler(e).toArray()})));
+ tr.push(new T.VectorKeyframeTrack('hips.position',times,frames.flatMap(f=>[0,f.y,0])));return new T.AnimationClip(name,dur,tr)}
+const mixer=new T.AnimationMixer(hero);let current;
+function play(n){const a=mixer.clipAction(clips[n].clip);if(a===current)return;a.reset().play();if(current)current.crossFadeTo(a,.2);current=a}
+for(const n in clips)clips[n].clip=make(n,clips[n]);
+// Game states. The game moves her up and down, so these clips keep the hips in place.
+clips.Udara=[1,()=>({y:.98,spine:[.1],armL:[-.4,0,-1.2],armR:[-.4,0,1.2],legL:[-1.1],legR:[.25],kneeL:[1.6],kneeR:[1.3]})];
+clips.Tahan=[1,()=>bend(1)];
+for(const n of['Udara','Tahan'])clips[n].clip=make(n,clips[n]);
+const hit=mixer.clipAction(clips.Tertabrak.clip);hit.setLoop(T.LoopOnce);hit.clampWhenFinished=true;
+const root=new T.Group();hero.rotation.y=Math.PI;root.add(hero);
+play('Diam');
+function animate(s,dt,running){
+ const dx=LANES[s.lane]-root.position.x;
+ // she is turned around inside the game, so the lean clips swap sides
+ play(s.mode==='over'?'Tertabrak':!running?'Diam':s.y>0?'Udara':s.duck>0?'Tahan':dx<-.25?'Kanan':dx>.25?'Kiri':'Lari');
+ mixer.update(dt);
+}
+return{root,animate};
+}
+function createEnvironment(scene) {
+  scene.background = new THREE.Color('#bfe3fa'); scene.fog = new THREE.Fog('#f6dcea', 35, 110);
+  scene.add(new THREE.HemisphereLight('#fff7ee', '#bda6dc', 2));
+  const sun = new THREE.DirectionalLight('#ffe8d0', 1.6); sun.position.set(6, 12, 5); sun.castShadow = true; scene.add(sun);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  ['#f5cbd8', '#fff0c9', '#cdeedf'].forEach((c, i) => mesh(scene, box, c, (i - 1) * 2.2, -0.2, -55, 2.1, 0.4, 130).receiveShadow = true);
+  const scroll = [];
+  const prop = (x, z, build) => { const g = new THREE.Group(); g.position.set(x, 0, z); build(g); scene.add(g); scroll.push(g); };
+  for (let i = 0; i < 40; i++) {
+    const side = i % 2 ? 1 : -1, z = -i * 3.2;
+    prop(side * 3.7, z, g => { // cream scallop edge and flowers
+      mesh(g, ball, '#fff6e8', 0, -0.2, 0, 0.5);
+      mesh(g, ball, i % 3 ? '#f3a9bd' : '#c9b2ea', 0, 0.35, 0, 0.18); mesh(g, ball, '#ffe7a3', 0, 0.5, 0, 0.08); });
+    prop(side * (6 + (i * 7 % 5)), z, g => {
+      mesh(g, ball, '#ffffff', 0, -1.8, 0, 2.6, 0.9, 2);
+      if (i % 4 < 2) { // cake tower
+        ['#f7c1cf', '#fff0c9', '#d8c6f0'].forEach((c, k) => { const r = 1.4 - k * 0.35; mesh(g, tube, c, 0, -0.6 + k * 0.8, 0, r, 0.8, r); mesh(g, tube, '#fffaf3', 0, -0.2 + k * 0.8, 0, r * 1.08, 0.15, r * 1.08); });
+        mesh(g, ball, '#e8708f', 0, 2, 0, 0.25);
+      } else if (i % 4 === 2) { // candy tree
+        mesh(g, tube, '#d6a789', 0, 0, 0, 0.2, 2.4, 0.2); mesh(g, ball, '#b9e6d0', 0, 1.7, 0, 1); mesh(g, ball, '#f7c1cf', 0.6, 1.2, 0, 0.6);
+      } else { mesh(g, pill, i % 8 > 3 ? '#ffc9a8' : '#b9d9f5', 0, 3, 0, 0.6, 0.3, 0.6); mesh(g, tube, '#ffffff', 0, 1.3, 0, 0.02, 2, 0.02); }
+    });
+  }
+  const far = new THREE.Group(); far.position.set(0, 0, -85); scene.add(far);
+  ['#ee9fb5', '#ffc9a8', '#ffe7a3', '#b9e6d0', '#b9d9f5', '#c9b2ea'].forEach((c, k) => mesh(far, ring, c, 0, -2, -3, 26 - k * 1.8));
+  mesh(far, ball, '#ffffff', 0, -1, 0, 14, 4, 5);
+  [[-7, 9], [-3.5, 12], [0, 17], [3.5, 12], [7, 9]].forEach(([x, h]) => {
+    mesh(far, tube, '#fbe3ea', x, h / 2, 0, 1.6, h, 1.6); mesh(far, cone, '#a98bd0', x, h + 2, 0, 2.1, 4, 2.1); mesh(far, ball, '#ffe7a3', x, h + 4.2, 0, 0.35); });
+  far.traverse(o => { if (o.material) o.castShadow = false; });
+  return dz => scroll.forEach(g => { g.position.z += dz; if (g.position.z > 12) g.position.z -= 128; });
+}
+function createObstacle(type) {
+  const g = new THREE.Group(); g.userData.type = type;
+  if (type === 'low') { // cupcake: jump
+    mesh(g, tube, '#c9825b', 0, 0.3, 0, 0.7, 0.6, 0.5); mesh(g, ball, '#f27fa0', 0, 0.62, 0, 0.8, 0.3, 0.6); mesh(g, ball, '#d9365e', 0, 0.95, 0, 0.16);
+  } else if (type === 'high') { // candy gate: duck
+    for (const x of [-0.95, 0.95]) mesh(g, tube, '#8f6fc4', x, 0.8, 0, 0.12, 1.6, 0.12);
+    mesh(g, tube, '#8f6fc4', 0, 1.6, 0, 0.45, 1.9, 0.45).rotation.z = Math.PI / 2;
+    mesh(g, ring, '#ffe7a3', 0, 1.9, 0, 0.6);
+  } else { // tall cake: change lane
+    ['#d9668a', '#fff0c9', '#d9668a'].forEach((c, k) => mesh(g, tube, c, 0, 0.45 + k * 0.9, 0, 0.9 - k * 0.2, 0.9, 0.9 - k * 0.2));
+    mesh(g, ball, '#d9365e', 0, 2.95, 0, 0.3);
+  }
+  return g;
+}
+const shape = new THREE.Shape();
+for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + Math.PI / 2, r = i % 2 ? 0.2 : 0.45; shape[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
+const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelSize: 0.05, bevelThickness: 0.05 });
+function createStar() { const g = new THREE.Group(); g.userData.type = 'star'; mesh(g, geo, '#ffc93c'); return g; }
+// Original synthesized music and effects; no external audio files.
+let ctx, out, level = 0.6, muted = false;
+const apply = () => out && (out.gain.value = muted ? 0 : level);
+function tone(f, dur, delay = 0, vol = 0.2, type = 'sine') {
+  if (!ctx) return;
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + delay;
+  o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(out); o.start(t); o.stop(t + dur);
+}
+function startAudio() {
+  if (ctx) return ctx.resume();
+  ctx = new AudioContext(); out = ctx.createGain(); out.connect(ctx.destination); apply();
+  const tune = [523, 659, 784, 659, 587, 698, 880, 698, 494, 587, 784, 587, 523, 659, 1047, 784]; let i = 0;
+  setInterval(() => { if (ctx.state !== 'running') return; tone(tune[i % 16], 0.5, 0, 0.07, 'triangle'); if (i % 4 === 0) tone(tune[i % 16] / 4, 1.2, 0, 0.1); i++; }, 300);
+}
+const setSound = (v, m) => { level = v; muted = m; apply(); };
+const sfx = {
+  star: () => { tone(988, 0.12); tone(1319, 0.2, 0.08); },
+  jump: () => { tone(392, 0.1); tone(587, 0.15, 0.07); },
+  level: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.4, i * 0.13)),
+  bump: () => tone(150, 0.3, 0, 0.25, 'triangle')
+};
+const $ = id => document.getElementById(id);
+const show = (...ids) => ['menu', 'settings', 'pause', 'over', 'hud'].forEach(id => $(id).hidden = !ids.includes(id));
+let timer;
+function toast(text) { $('toast').textContent = text; clearTimeout(timer); timer = setTimeout(() => $('toast').textContent = '', 2200); }
+
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+const scroll = createEnvironment(scene), hero = createCharacter(); scene.add(hero.root);
+
+let save = { name: '', best: 0, vol: 0.6, muted: false };
+try { Object.assign(save, JSON.parse(localStorage.getItem('cloudland'))); } catch {}
+const persist = () => { try { localStorage.setItem('cloudland', JSON.stringify(save)); } catch {} };
+const sound = () => { setSound(save.vol, save.muted); $('mute').textContent = save.muted ? 'Nyalakan suara' : 'Matikan suara'; persist(); };
+$('name').value = save.name; $('vol').value = save.vol; sound();
+const best = () => $('best').textContent = `Skor terbaik: ${save.best}`; best();
+
+let s = S.newState(), items = [], next = 0, back = 'menu';
+function reset(mode) {
+  items.forEach(o => scene.remove(o)); items = []; next = 25;
+  s = S.newState(); s.mode = mode; hero.root.position.set(0, 0, 0);
+}
+function add(o, lane, z, y = 0) { o.position.set(S.LANES[lane], y, z); o.userData.lane = lane; scene.add(o); items.push(o); }
+function spawn() { // one obstacle per row, so a way through always exists
+  const lane = Math.random() * 3 | 0;
+  add(createObstacle(['low', 'high', 'tall'][Math.random() * 3 | 0]), lane, -70);
+  const free = (lane + 1 + (Math.random() * 2 | 0)) % 3;
+  for (let i = 0; i < 3; i++) add(createStar(), free, -70 - i * 2, 1);
+}
+function setMode(m) { s.mode = m; show(...(m === 'play' ? ['hud'] : m === 'pause' ? ['pause'] : [m])); }
+const actions = {
+  start() { save.name = $('name').value.trim(); persist(); startAudio(); reset('play'); setMode('play'); toast(`Halo, ${save.name || 'Petualang'}! Ayo, kumpulkan bintangnya!`); },
+  pause() { if (s.mode === 'play') setMode('pause'); },
+  resume() { setMode('play'); },
+  home() { reset('menu'); best(); setMode('menu'); },
+  settings() { back = s.mode; show('settings'); },
+  close() { setMode(back); },
+  mute() { startAudio(); save.muted = !save.muted; sound(); },
+  full() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+};
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { actions[b.dataset.a]?.(); if (s.mode === 'play') b.blur(); } });
+$('vol').oninput = e => { startAudio(); save.vol = +e.target.value; sound(); };
+
+const left = () => S.move(s, -1), right = () => S.move(s, 1), up = () => S.jump(s) && sfx.jump(), down = () => S.duck(s);
+const keys = { ArrowLeft: left, KeyA: left, ArrowRight: right, KeyD: right, Space: up, ArrowDown: down, KeyS: down };
+addEventListener('keydown', e => {
+  if (e.code === 'Escape') { if (!$('settings').hidden) actions.close(); else s.mode === 'pause' ? actions.resume() : actions.pause(); return; }
+  if (s.mode === 'play' && keys[e.code]) { e.preventDefault(); if (!e.repeat) keys[e.code](); }
+});
+let touch;
+$('c').onpointerdown = e => touch = [e.clientX, e.clientY];
+$('c').onpointerup = e => {
+  if (!touch || s.mode !== 'play') return;
+  const dx = e.clientX - touch[0], dy = e.clientY - touch[1];
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 30) return;
+  Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? left : right)() : (dy < 0 ? up : down)();
+};
+document.addEventListener('visibilitychange', () => document.hidden && actions.pause());
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 78 : 60; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+const clock = new THREE.Clock(); let warned = false;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05) * (window.slow || 1), playing = s.mode === 'play', preview = s.mode === 'menu';
+  if (playing) {
+    const before = s.dist; S.step(s, dt); const dz = s.dist - before; scroll(dz);
+    if ((next -= dz) <= 0) { spawn(); next = Math.max(14, 26 - s.dist / 60); warned = false; }
+    for (const o of [...items]) {
+      const z = o.position.z += dz, u = o.userData;
+      if (u.type === 'star') o.rotation.y += dt * 3;
+      else if (!warned && z > -35 && z < -30) { warned = true; if (s.dist < 150) toast({ low: 'Hati-hati, lompat!', high: 'Hati-hati, menunduk!', tall: 'Hati-hati, pindah jalur!' }[u.type]); }
+      const touching = Math.abs(z) < 0.7 && Math.abs(o.position.x - hero.root.position.x) < 1;
+      if (touching && u.type === 'star' && s.y < 1.6) { s.stars++; sfx.star(); }
+      else if (touching && u.type !== 'star' && S.hits(s, u.type)) {
+        sfx.bump(); const sc = S.score(s); save.best = Math.max(save.best, sc); persist();
+        $('result').textContent = `Skor: ${sc}. Bintang: ${s.stars}. Jarak: ${Math.floor(s.dist)} m.`; setMode('over'); break;
+      } else if (z < 8) continue;
+      scene.remove(o); items.splice(items.indexOf(o), 1);
+    }
+    if (!s.done && s.dist >= S.GOAL) { s.done = true; sfx.level(); toast('Hebat! Kamu berhasil!'); }
+    $('score').textContent = S.score(s); $('stars').textContent = s.stars; $('dist').textContent = Math.floor(s.dist); $('prog').value = s.dist;
+  }
+  const p = hero.root.position;
+  p.x += (S.LANES[s.lane] - p.x) * Math.min(1, dt * 12); p.y = s.y;
+  hero.root.rotation.y = preview ? Math.PI - 0.25 : 0;
+  if (s.mode !== 'pause') hero.animate(s, dt, playing);
+  if (preview) { // front view, offset so the menu does not cover her
+    const narrow = innerWidth <= 700; camera.position.set(0, 2, 5); camera.lookAt(narrow ? 0 : -1.5, narrow ? 0.1 : 1.3, 0);
+  } else { camera.position.set(p.x * 0.5, 4.2, 7); camera.lookAt(p.x * 0.5, 1.2, -6); }
+  renderer.render(scene, camera);
+});
+// tablet camera link
+const code = String(1000 + Math.random() * 9000 | 0), badge = document.createElement('div');
+badge.style.cssText = 'position:fixed;right:10px;bottom:10px;background:#fffaf3;padding:10px 16px;border-radius:16px;font-weight:600';
+document.body.append(badge);
+const say = t => badge.textContent = t;
+let pose = '';
+window.onPose = m => {
+  pose = m;
+  if (m === 'hilang') { actions.pause(); toast('Badan tidak terlihat.'); return; }
+  if (s.mode !== 'play') return;
+  if (m === 'kiri') s.lane = 0; else if (m === 'kanan') s.lane = 2; else if (m === '') s.lane = 1;
+  else if (m === 'lompat') up(); else if (m === 'jongkok') down();
+};
+setInterval(() => { if (pose === 'jongkok' && s.mode === 'play') s.duck = Math.max(s.duck, 0.3); }, 150);
+if (window.Peer) {
+  const peer = new Peer('cloudland-ibunnaya-' + code);
+  peer.on('open', () => say('Kode kamera: ' + code));
+  peer.on('error', () => say('Kamera gagal tersambung. Muat ulang halaman.'));
+  peer.on('connection', c => {
+    c.on('open', () => { window.slow = 0.65; say('Kamera tersambung ✓'); });
+    c.on('data', window.onPose);
+    c.on('close', () => { window.slow = 1; pose = ''; actions.pause(); say('Kode kamera: ' + code); });
+  });
+} else say('Kamera tidak tersedia.');
+})();
+</script></body></html>
+Displaying kode-game.txt.
