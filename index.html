@@ -13,7 +13,7 @@ canvas{position:absolute;left:0;top:0}
 button{font:inherit;border:0;border-radius:16px;padding:12px 18px;margin:4px;background:#b4527a;color:#fff}
 button.alt{background:#e6d8f5;color:#59406b}
 </style></head><body><main>
-<h1>Uji Kamera Cloudland</h1>
+<h1>Uji Kamera Cloudland v2</h1>
 <div class="card"><div id="status">Tekan "Nyalakan kamera".</div><div id="move">–</div></div>
 <button id="start">Nyalakan kamera</button><button id="cal" disabled>Kalibrasi</button><button id="reset" class="alt">Ulangi</button>
 <div class="view"><video id="video" playsinline muted></video><canvas id="canvas"></canvas></div>
@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 const video = $('video'), canvas = $('canvas'), g = canvas.getContext('2d');
 const NAMES = { kiri: 'Condong kiri', kanan: 'Condong kanan', lompat: 'Lompat', jongkok: 'Jongkok', jalan: 'Jalan di tempat' };
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
-let landmarker, base, samples, waitUntil = 0, counts, last, steps, lastLeg, lastTime = -1, frames = 0, since = performance.now();
+let landmarker, base, samples, waitUntil = 0, counts, last, steps, lastLeg, lastTime = -1, candidate = '', held = 0, frames = 0, since = performance.now();
 
 function reset() {
   base = null; samples = null; last = ''; steps = []; lastLeg = 0; waitUntil = 0;
@@ -130,7 +130,8 @@ function analyse(pose, now) {
   const up = k => (base[k] - p[k]) / u;           // how far a point has risen
   const side = (p.sx - base.sx) / u;              // positive = the child's own left
   const jumping = up('hy') > 0.15 && up('al') > 0.12 && up('ar') > 0.12;
-  const squatting = up('hy') < -0.3;
+  const legs = q => (Math.max(q.al, q.ar) - q.hy) / q.torso;
+  const squatting = legs(p) < legs(base) * 0.75;
 
   // marching: knees lifted one after the other
   const lift = up('kl') - up('kr');
@@ -138,11 +139,16 @@ function analyse(pose, now) {
   if (leg && leg !== lastLeg && !jumping && !squatting) { steps.push(now); lastLeg = leg; }
   steps = steps.filter(t => now - t < 2000);
 
-  const move = jumping ? 'lompat' : squatting ? 'jongkok' : steps.length >= 3 ? 'jalan'
+  const move = jumping ? 'lompat' : squatting ? 'jongkok' : steps.length >= 2 ? 'jalan'
     : side > 0.35 ? 'kiri' : side < -0.35 ? 'kanan' : '';
-  if (move && move !== last) { counts[move]++; showCounts(); }
-  last = move;
-  $('move').textContent = move ? NAMES[move] : 'Berdiri';
+  held = move === candidate ? held + 1 : 1;
+  candidate = move;
+  if (held >= (move === 'lompat' ? 2 : 3) && move !== last) {
+    if (move) { counts[move]++; showCounts(); }
+    last = move;
+  }
+  if (!move) for (const k of ['sy','hy','kl','kr','al','ar','torso']) base[k] += (p[k] - base[k]) * 0.03;
+  $('move').textContent = last ? NAMES[last] : 'Berdiri';
 }
 </script></body></html>
-Displaying kode-kamera.txt.
+Displaying kode-kamera-v2.txt.
