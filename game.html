@@ -334,29 +334,48 @@ world.add(new THREE.HemisphereLight('#fff7ee', '#bda6dc', 2.2));
 const sunH = new THREE.DirectionalLight('#ffe8d0', 1.2); sunH.position.set(5, 10, 6); world.add(sunH);
 const floaty = [], spots = [];
 const at = (x, z) => { const g = new THREE.Group(); g.position.set(x, 0, z); world.add(g); return g; };
-const island = at(0, 0); mesh(island, tube, '#cdeedf', 0, -.5, 0, 17, 1, 17); mesh(island, tube, '#f5cbd8', 0, -2, 0, 14, 2, 14);
+const island = at(0, 0); mesh(island, tube, '#cdeedf', 0, -.5, 0, 23, 1, 23).receiveShadow = true; mesh(island, tube, '#f5cbd8', 0, -2, 0, 19, 2, 19);
 for (let z = 7; z > -12; z -= 1.2) mesh(island, tube, '#fff0c9', 0, .02, z, 1.1, .05, .55);
 const castle = at(0, -14); [[-3, 4], [-1.5, 5.5], [0, 7], [1.5, 5.5], [3, 4]].forEach(([x, h]) => { mesh(castle, tube, '#fbe3ea', x, h / 2, 0, .9, h, .9); mesh(castle, cone, '#a98bd0', x, h + 1, 0, 1.2, 2, 1.2); });
 for (let i = 0; i < 22; i++) { const a = i * .29, c = at(Math.cos(a * 7) * (19 + i % 4 * 3), Math.sin(a * 7) * (19 + i % 3 * 3)); mesh(c, ball, '#ffffff', 0, -1 + i % 5, 0, 2.5, 1, 1.8); floaty.push(c); }
-for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, f = at(Math.cos(a) * 15.5, Math.sin(a) * 15.5); mesh(f, ball, i % 2 ? '#f3a9bd' : '#c9b2ea', 0, .35, 0, .35); mesh(f, ball, '#ffe7a3', 0, .65, 0, .13); }
-const ISLANDS = [['Pulau Lari Permen', 0, -9, '#f27fa0'], ['Taman Cahaya Bintang', -9, -5, '#ffd45c'], ['Pulau Cermin Ajaib', 9, -5, '#8fc7f0'], ['Pulau Jembatan Permen', 11, 3, '#8fd6c4']];
-ISLANDS.forEach(([name, x, z, c], i) => { const g = at(x, z); mesh(g, ring, c, 0, .2, 0, 1.6); mesh(g, ball, c, 0, 2, 0, .3); floaty.push(g); spots.push({ x, z, name, fn: () => enter(i) }); });
+for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, f = at(Math.cos(a) * 21.5, Math.sin(a) * 21.5); mesh(f, ball, i % 2 ? '#f3a9bd' : '#c9b2ea', 0, .35, 0, .35); mesh(f, ball, '#ffe7a3', 0, .65, 0, .13); }
+const ISLANDS = [['Pulau Lari Permen', 0, -7, '#f27fa0'], ['Taman Bintang', -9, -5, '#ffd45c'], ['Pulau Cermin Ajaib', 9, -5, '#8fc7f0'], ['Jembatan Permen', 11, 3, '#a98bd0']];
+ISLANDS.forEach(([name, x, z, c], i) => { const g = at(x, z); mesh(g, ring, c, 0, .2, 0, 1.6); mesh(g, ball, c, 0, 2, 0, .3); floaty.push(g); spots.push({ x, z, name, verb: 'memasuki', fn: () => enter(i) }); });
 function house(x, z, wall, roof, name, fn) { const g = at(x, z); mesh(g, tube, wall, 0, 1, 0, 1.4, 2, 1.4); mesh(g, cone, roof, 0, 2.7, 0, 1.9, 1.4, 1.9); spots.push({ x, z: z + 1.8, name, fn }); }
 house(-10, 4, '#fff0c9', '#e58fab', 'Butik Awan', () => shop());
 house(-5, 9, '#d8c6f0', '#8fd6c4', 'Rumah Awan', () => shop(true));
 const board = at(5, 7); mesh(board, tube, '#c9825b', 0, .6, 0, .12, 1.2, .12); mesh(board, ball, '#fff0c9', 0, 1.6, 0, 1, .7, .15); spots.push({ x: 5, z: 7, name: 'Papan Misi', fn: () => missions() });
 const sparkle = []; for (let i = 0; i < 8; i++) { const st = createStar(); st.position.set(Math.cos(i) * 7, 2.5 + i % 3, Math.sin(i) * 7 - 3); world.add(st); sparkle.push(st); }
 
+// Istana Impian: detail, fence, gate
+const CONFIG = { istana: 100, baju: 20, aksesori: 25, dekor: 30, misi: 10 };
+const unlocked = () => save.owned.includes('istana');
+mesh(castle, pill, '#8f5f8f', 0, .8, .9, .55, .5, .12);
+for (const [x, y] of [[-3, 2.6], [-1.5, 3.8], [0, 5], [1.5, 3.8], [3, 2.6]]) { mesh(castle, ball, '#8fc7f0', x, y, .9, .25, .35, .08); mesh(castle, ball, '#ffe7a3', x, y * 1.33 + 2.1, 0, .18); }
+const post = (x, z) => { const g = at(x, z); mesh(g, tube, '#fff6e8', 0, .6, 0, .18, 1.2, .18); mesh(g, ball, '#f3a9bd', 0, 1.3, 0, .25); };
+for (const x of [1.3, 2.4, 3.5, 4.5]) { post(x, -11); post(-x, -11); }
+post(4.5, -12); post(-4.5, -12);
+const doors = [-1, 1].map(side => { const hinge = at(side * 1.1, -11); for (const k of [.25, .55, .85]) mesh(hinge, tube, '#ffd45c', -side * k, .7, 0, .07, 1.4, .07); mesh(hinge, tube, '#ffd45c', -side * .55, 1.2, 0, .06, 1, .06).rotation.z = Math.PI / 2; return hinge; });
+const solid = (x, z) => (Math.abs(x) < 4.5 && z > -15.2 && z < -12.8) || (Math.abs(z + 11) < .4 && Math.abs(x) < 4.8 && (Math.abs(x) > 1 || !unlocked())) || (Math.abs(Math.abs(x) - 4.5) < .4 && z > -13 && z < -11);
+spots.push({ x: 0, z: -10, name: 'gerbang Istana Impian', fn: () => castlePanel() }, { x: 0, z: -12.3, name: 'pintu Istana Impian', fn: () => castlePanel() });
+function castlePanel() {
+  if (!unlocked()) return open('Istana Impian', [[`🔒 Terkunci: ${Math.min(save.wallet, CONFIG.istana)}/${CONFIG.istana} bintang`, () => {}], ['Buka gerbang', () => { if (buy('istana', CONFIG.istana)) { sfx.level(); close(); toast('Gerbang Istana Impian terbuka!'); } }]]);
+  open('Istana Impian', [['Ruang Koleksi', () => open('Ruang Koleksi', (save.owned.filter(i => DECOR[i] || i === 'clip').map(i => [DECOR[i]?.[0] || 'Jepit bintang', () => {}])))], ['Ruang Busana', () => shop()], ['Taman Istana', () => shop(true)]]);
+}
+// trees and soft shadows
+for (let i = 0; i < 12; i++) { const a = .35 + i * .52, t = at(Math.cos(a) * 17, Math.sin(a) * 17); mesh(t, tube, '#d6a789', 0, .8, 0, .2, 1.6, .2); mesh(t, ball, i % 2 ? '#f7c1cf' : '#b9e6d0', 0, 2.1, 0, 1); }
+sunH.castShadow = true; Object.assign(sunH.shadow.camera || {}, { left: -24, right: 24, top: 24, bottom: -24 });
+
 // progress
 save.wallet ??= 0; save.owned ??= []; save.wear ??= {}; save.useCam ??= true;
 const today = () => new Date().toLocaleDateString('sv');
 const daily = () => { if (save.daily?.date !== today()) save.daily = { date: today(), stars: 0, runs: 0, visits: 0, dodged: 0, paid: [] }; return save.daily; };
-const MISSIONS = [['stars', 15, 'Kumpulkan 15 bintang'], ['runs', 1, 'Selesaikan satu petualangan'], ['visits', 1, 'Kunjungi satu pulau'], ['dodged', 5, 'Hindari lima rintangan']];
-function progress(k, n) { const d = daily(); d[k] += n; for (const [key, goal] of MISSIONS) if (d[key] >= goal && !d.paid.includes(key)) { d.paid.push(key); save.wallet += 10; toast('Misi selesai! +10 bintang'); } persist(); }
+const MISSIONS = [['stars', 15, 'Kumpulkan 15 bintang'], ['runs', 1, 'Selesaikan satu petualangan'], ['visits', 1, 'Kunjungi satu pulau'], ['dodged', 5, 'Lewati lima rintangan']];
+function progress(k, n) { const d = daily(); d[k] += n; for (const [key, goal] of MISSIONS) if (d[key] >= goal && !d.paid.includes(key)) { d.paid.push(key); save.wallet += CONFIG.misi; toast(`Misi selesai! +${CONFIG.misi} bintang`); } persist(); }
 
 // clothes (colour variants of the existing model) and home decorations
 const WEAR = { hijab: ['Hijab', ['#dea3b8', '#a98bd0', '#8fc7f0']], jaket: ['Jaket', ['#e491a9', '#9b7fd1', '#5fb8a5']], celana: ['Celana', ['#f3e3da', '#c9b2ea', '#b9d9f5']], sepatu: ['Sepatu', ['#e491a9', '#8fc7f0', '#ffc93c']] };
-const DECOR = { balon: ['Balon', '#ffc9a8', -7, 9], pohon: ['Pohon permen', '#b9e6d0', -3, 10] };
+const DECOR = { balon: ['Balon', '#ffc9a8', -7, 9], pohon: ['Pohon permen', '#b9e6d0', -3, 10], mancur: ['Air mancur taman istana', '#8fc7f0', -3, -12], lampu: ['Lampu taman istana', '#ffe7a3', 3, -12] };
 function partOf(o) {
   let p = o.parent; while (p && !p.name) p = p.parent;
   const leg = /leg|knee|hips/.test(p?.name), c = o.userData.base;
@@ -365,8 +384,14 @@ function partOf(o) {
   if (c === 'f3e3da' && leg) return 'celana';
 }
 function dress() {
+  accessory();
   hero.root.traverse(o => { if (!o.material?.color?.getHexString) return; o.userData.base ??= o.material.color.getHexString(); const k = partOf(o); if (!k) return; o.material = o.material.clone(); o.material.color.set(save.wear[k] || '#' + o.userData.base); });
   for (const id in DECOR) if (save.owned.includes(id) && !DECOR[id].made) { const [, c, x, z] = DECOR[id], g = at(x, z); mesh(g, tube, '#d6a789', 0, .8, 0, .08, 1.6, .08); mesh(g, ball, c, 0, 2, 0, .8); DECOR[id].made = true; }
+}
+let clip;
+function accessory() {
+  if (!clip) hero.root.traverse(o => { if (o.name === 'head') { clip = createStar(); clip.scale.set(.2, .2, .2); clip.position.set(.19, .12, .18); o.add(clip); } });
+  if (clip) clip.visible = !!save.wear.clip;
 }
 function buy(id, price) {
   if (!save.owned.includes(id)) { if (save.wallet < price) { toast('Bintangmu belum cukup.'); return false; } save.wallet -= price; save.owned.push(id); persist(); }
@@ -381,20 +406,22 @@ function open(title, items) { panel.style.display = 'flex'; box.innerHTML = ''; 
 const close = () => { panel.style.display = 'none'; };
 const wallet = button(bar, '', () => {});
 button(bar, 'Peta Dunia', () => map());
+const castleBtn = button(bar, '', () => castlePanel());
 const camBtn = button(bar, '', () => { save.useCam = !save.useCam; pose_ = ''; persist(); });
 button(bar, 'Menu utama', () => { leave(); actions.home(); });
 const map = () => open('Peta Dunia', ISLANDS.map(([n], i) => [(i ? '🔒 ' : '🍭 ') + n, () => enter(i)]));
 const missions = () => open('Misi Hari Ini', MISSIONS.map(([k, goal, t]) => [`${daily()[k] >= goal ? '✅' : '⭐'} ${t} (${Math.min(daily()[k], goal)}/${goal})`, () => {}]));
 function shop(home) {
   const items = home
-    ? Object.entries(DECOR).map(([id, [n]]) => [save.owned.includes(id) ? `${n}: sudah dimiliki` : `${n}: 30 bintang`, () => { if (buy(id, 30)) { dress(); shop(true); } }])
-    : Object.entries(WEAR).flatMap(([k, [n, cols]]) => cols.map((c, i) => { const id = k + i, have = !i || save.owned.includes(id), on = (save.wear[k] || cols[0]) === c; return [`${n} ${['asli', 'warna 2', 'warna 3'][i]}: ${on ? 'dipakai' : have ? 'pakai' : '20 bintang'}`, () => { if (have || buy(id, 20)) { save.wear[k] = c; persist(); dress(); shop(); } }, c]; }));
+    ? Object.entries(DECOR).map(([id, [n]]) => [save.owned.includes(id) ? `${n}: sudah dimiliki` : `${n}: ${CONFIG.dekor} bintang`, () => { if (buy(id, CONFIG.dekor)) { dress(); shop(true); } }])
+    : Object.entries(WEAR).flatMap(([k, [n, cols]]) => cols.map((c, i) => { const id = k + i, have = !i || save.owned.includes(id), on = (save.wear[k] || cols[0]) === c; return [`${n} ${['asli', 'warna 2', 'warna 3'][i]}: ${on ? 'dipakai' : have ? 'pakai' : `${CONFIG.baju} bintang`}`, () => { if (have || buy(id, CONFIG.baju)) { save.wear[k] = c; persist(); dress(); shop(); } }, c]; }));
+  if (!home) items.push([save.wear.clip ? 'Jepit bintang: dipakai (lepas)' : save.owned.includes('clip') ? 'Jepit bintang: pakai' : `Jepit bintang: ${CONFIG.aksesori} bintang`, () => { if (save.wear.clip || buy('clip', CONFIG.aksesori)) { save.wear.clip = !save.wear.clip; persist(); dress(); shop(); } }, '#ffc93c']);
   open(home ? 'Rumah Awan' : 'Butik Awan', items);
   if (!home) [...box.children].slice(1, -1).forEach((b, i) => b.style.borderColor = items[i][2]);
 }
 function enter(i) {
   progress('visits', 1);
-  if (i) return open(ISLANDS[i][0], [['Petualangan baru segera dibuka!', () => {}]]);
+  if (i) return open(ISLANDS[i][0], [[['', 'Kumpulkan bintang yang berjatuhan.', 'Tirukan gerakan di depan cermin ajaib.', 'Lewati jembatan penuh rintangan.'][i], () => {}], ['Petualangan ini segera dibuka!', () => {}]]);
   leave(); actions.start();
 }
 
@@ -443,17 +470,19 @@ window.hubFrame = dt => {
   if (vx || vz) target = null;
   else if (target && Math.hypot(target.x - me.x, target.z - me.z) > .3) { vx = target.x - me.x; vz = target.z - me.z; }
   const len = busy ? 0 : Math.hypot(vx, vz);
-  if (len) { me.x += vx / len * 6 * dt; me.z += vz / len * 6 * dt; hero.root.rotation.y = Math.atan2(-vx, -vz); const r = Math.hypot(me.x, me.z); if (r > 15) { me.x *= 15 / r; me.z *= 15 / r; } }
+  if (len) { const nx = me.x + vx / len * 6 * dt, nz = me.z + vz / len * 6 * dt; if (!solid(nx, me.z)) me.x = nx; if (!solid(me.x, nz)) me.z = nz; hero.root.rotation.y = Math.atan2(-vx, -vz); const r = Math.hypot(me.x, me.z); if (r > 21) { me.x *= 21 / r; me.z *= 21 / r; } }
   me.vy -= 24 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (!me.y) me.vy = 0; me.duck = Math.max(0, me.duck - dt);
   hero.root.position.set(me.x, me.y, me.z); hero.animate({ mode: 'hub', y: me.y, duck: me.duck }, dt, !!len);
   const found = spots.find(p => Math.hypot(p.x - me.x, p.z - me.z) < 2) || null;
-  if (found !== near) { near = found; prompt_.innerHTML = ''; if (near) button(prompt_, `${near.name} (E atau jongkok)`, interact); }
+  doors.forEach((d, i) => d.rotation.y += ((unlocked() ? (i ? -1.6 : 1.6) : 0) - d.rotation.y) * Math.min(1, dt * 2));
+  if (found !== near) { near = found; prompt_.innerHTML = ''; if (near) button(prompt_, `Tekan E untuk ${near.verb || 'membuka'} ${near.name}`, interact); }
   floaty.forEach((g, i) => g.position.y = Math.sin(Date.now() / 900 + i) * .25); sparkle.forEach(st => st.rotation.y += dt * 2);
-  wallet.textContent = `⭐ ${save.wallet}`; camBtn.textContent = `Kamera: ${save.useCam ? 'aktif' : 'mati'}`;
+  wallet.textContent = `⭐ ${save.wallet}`; castleBtn.textContent = unlocked() ? '🏰 Istana terbuka' : `🏰 ${Math.min(save.wallet, CONFIG.istana)}/${CONFIG.istana}`; camBtn.textContent = `Kamera: ${save.useCam ? 'aktif' : 'mati'}`;
   camera.position.set(me.x, 8, me.z + 11); camera.lookAt(me.x, 1, me.z - 2); renderer.render(world, camera); return true;
 };
-for (const [id, text] of [['menu', 'Jelajahi Plaza'], ['pause', 'Kembali ke Plaza'], ['over', 'Kembali ke Plaza']]) button($(id), text, go);
+for (const [id, text] of [['menu', 'Jelajahi Alun-Alun'], ['pause', 'Kembali ke Alun-Alun'], ['over', 'Kembali ke Alun-Alun']]) button($(id), text, go);
 dress();
 })();
 </script></body></html>
-Displaying kode-game-v2.txt.
+Added to My Drive
+Displaying kode-game-v3.txt.
