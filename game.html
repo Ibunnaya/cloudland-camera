@@ -339,7 +339,7 @@ for (let z = 7; z > -12; z -= 1.2) mesh(island, tube, '#fff0c9', 0, .02, z, 1.1,
 const castle = at(0, -14); [[-3, 4], [-1.5, 5.5], [0, 7], [1.5, 5.5], [3, 4]].forEach(([x, h]) => { mesh(castle, tube, '#fbe3ea', x, h / 2, 0, .9, h, .9); mesh(castle, cone, '#a98bd0', x, h + 1, 0, 1.2, 2, 1.2); });
 for (let i = 0; i < 22; i++) { const a = i * .29, c = at(Math.cos(a * 7) * (19 + i % 4 * 3), Math.sin(a * 7) * (19 + i % 3 * 3)); mesh(c, ball, '#ffffff', 0, -1 + i % 5, 0, 2.5, 1, 1.8); floaty.push(c); }
 for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, f = at(Math.cos(a) * 21.5, Math.sin(a) * 21.5); mesh(f, ball, i % 2 ? '#f3a9bd' : '#c9b2ea', 0, .35, 0, .35); mesh(f, ball, '#ffe7a3', 0, .65, 0, .13); }
-const ISLANDS = [['Pulau Lari Permen', 0, -7, '#f27fa0'], ['Taman Bintang', -9, -5, '#ffd45c'], ['Pulau Cermin Ajaib', 9, -5, '#8fc7f0'], ['Jembatan Permen', 11, 3, '#a98bd0']];
+const ISLANDS = [['Pulau Lari Permen', 0, -7, '#f27fa0'], ['Taman Cahaya Bintang', -9, -5, '#ffd45c'], ['Pulau Cermin Ajaib', 9, -5, '#8fc7f0'], ['Jembatan Permen', 11, 3, '#a98bd0']];
 ISLANDS.forEach(([name, x, z, c], i) => { const g = at(x, z); mesh(g, ring, c, 0, .2, 0, 1.6); mesh(g, ball, c, 0, 2, 0, .3); floaty.push(g); spots.push({ x, z, name, verb: 'memasuki', fn: () => enter(i) }); });
 function house(x, z, wall, roof, name, fn) { const g = at(x, z); mesh(g, tube, wall, 0, 1, 0, 1.4, 2, 1.4); mesh(g, cone, roof, 0, 2.7, 0, 1.9, 1.4, 1.9); spots.push({ x, z: z + 1.8, name, fn }); }
 house(-10, 4, '#fff0c9', '#e58fab', 'Butik Awan', () => shop());
@@ -409,7 +409,7 @@ button(bar, 'Peta Dunia', () => map());
 const castleBtn = button(bar, '', () => castlePanel());
 const camBtn = button(bar, '', () => { save.useCam = !save.useCam; pose_ = ''; persist(); });
 button(bar, 'Menu utama', () => { leave(); actions.home(); });
-const map = () => open('Peta Dunia', ISLANDS.map(([n], i) => [(i ? '🔒 ' : '🍭 ') + n, () => enter(i)]));
+const map = () => open('Peta Dunia', ISLANDS.map(([n], i) => [(i > 1 ? '🔒 ' : i ? '🌟 ' : '🍭 ') + n, () => enter(i)]));
 const missions = () => open('Misi Hari Ini', MISSIONS.map(([k, goal, t]) => [`${daily()[k] >= goal ? '✅' : '⭐'} ${t} (${Math.min(daily()[k], goal)}/${goal})`, () => {}]));
 function shop(home) {
   const items = home
@@ -421,6 +421,7 @@ function shop(home) {
 }
 function enter(i) {
   progress('visits', 1);
+  if (i === 1) { leave(); return goGarden(); }
   if (i) return open(ISLANDS[i][0], [[['', 'Kumpulkan bintang yang berjatuhan.', 'Tirukan gerakan di depan cermin ajaib.', 'Lewati jembatan penuh rintangan.'][i], () => {}], ['Petualangan ini segera dibuka!', () => {}]]);
   leave(); actions.start();
 }
@@ -482,7 +483,148 @@ window.hubFrame = dt => {
 };
 for (const [id, text] of [['menu', 'Jelajahi Alun-Alun'], ['pause', 'Kembali ke Alun-Alun'], ['over', 'Kembali ke Alun-Alun']]) button($(id), text, go);
 dress();
+// Taman Cahaya Bintang + Berburu Bintang. Appended after hub.js; reuses its character, panel, save data and camera link.
+const night = new THREE.Scene(); night.background = new THREE.Color('#2e2458'); night.fog = new THREE.Fog('#4b3b80', 25, 70);
+night.add(new THREE.HemisphereLight('#cdd8ff', '#8a5f9f', 2.2));
+const glow = c => new THREE.MeshBasicMaterial({ color: c });
+const put = (geo, m, x, y, z, a = 1, b = a, c = a) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(a, b, c); night.add(o); return o; };
+const dots = (n, size, color, f) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Array.from({ length: n }, (_, i) => f(i)).flat()), 3)); const p = new THREE.Points(g, new THREE.PointsMaterial({ color, size, transparent: true })); night.add(p); return p; };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const sky = dots(500, .25, '#fff6d8', () => [rnd(-50, 50), rnd(3, 35), rnd(-50, -20)]);
+const flies = dots(90, .14, '#ffe9a8', () => [rnd(-13, 13), rnd(.5, 5), rnd(-13, 9)]);
+const spray = dots(80, .18, '#bfeaff', i => [Math.cos(i) * (i % 10) * .14, 1 + i % 8 * .25, -2 + Math.sin(i) * (i % 10) * .14]);
+put(tube, mat('#6f62a8'), 0, -.5, 0, 15, 1, 15); put(cone, mat('#8a6fae'), 0, -4, 0, 14, -6, 14);
+for (let z = 8; z > -9; z -= 1.1) put(tube, mat('#e8c9ee'), Math.abs(z + 2) < 3 ? 3 : 0, .03, z, .8, .05, .45);
+put(tube, mat('#d8c6f0'), 0, .3, -2, 2, .6, 2); put(tube, glow('#9fdcff'), 0, .62, -2, 1.7, .05, 1.7); put(tube, mat('#d8c6f0'), 0, 1.1, -2, .35, 1.4, .35); put(ball, glow('#fff1b8'), 0, 2.1, -2, .35);
+const gem = new THREE.OctahedronGeometry(1);
+for (let i = 0; i < 11; i++) { const a = i * .57 + 2.6, x = Math.cos(a) * 11, z = Math.sin(a) * 11; put(tube, mat('#b9a6e0'), x, 1, z, .2, 2, .2); for (const [dx, y, r] of [[0, 3, 1.1], [-.7, 2.2, .6], [.7, 2.4, .7]]) put(gem, glow(['#c7a6ff', '#8fd0ff', '#f5a9cf'][i % 3]), x + dx, y, z, r * .7, r, r * .7); }
+for (let i = 0; i < 70; i++) { const a = i * 2.4, r = 3.5 + i % 10, x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.abs(x) < 1.2) continue; put(tube, mat('#8fd6c4'), x, .25, z, .04, .5, .04); for (let k = 0; k < 5; k++) put(ball, glow(['#ff9fd0', '#b9a0ff', '#8fd8ff'][i % 3]), x + Math.cos(k * 1.26) * .17, .52, z + Math.sin(k * 1.26) * .17, .13, .06, .13); put(ball, glow('#fff1a8'), x, .56, z, .09); }
+for (let i = 0; i < 16; i++) put(ball, mat('#b8a5dc'), Math.cos(i) * (18 + i % 4), -3 + i % 3, Math.sin(i) * 18, 3, 1.2, 2);
+put(ring, glow('#ffe27a'), 0, .1, -8, 2.3);
+
+const LEVELS = [{ name: 'Pemula', fall: 3, gap: 1.5, meteor: .08, side: 0, chain: 3 }, { name: 'Menengah', fall: 2.3, gap: 1.15, meteor: .22, side: .1, chain: 4 }, { name: 'Mahir', fall: 1.7, gap: .9, meteor: .3, side: .2, chain: 5 }];
+const TIERS = [['Skor 250 dalam satu ronde', r => r.score >= 250, 10], ['Selesaikan 2 rangkaian utuh', r => r.chains >= 2, 12], ['Tangkap 3 bintang emas', r => r.gold >= 3, 12], ['Menengah: skor 450', r => r.level > 0 && r.score >= 450, 15], ['Menengah: tanpa kena meteor', r => r.level > 0 && !r.hits && r.score >= 250, 18], ['Mahir: 3 rangkaian dan paling banyak 1 meteor', r => r.level > 1 && r.chains >= 3 && r.hits <= 1, 25]];
+const DAILY = [['rounds', 'Selesaikan 2 ronde (6 gelombang)', d => d.rounds >= 2], ['best', 'Tangkap 20 bintang dalam satu ronde', d => d.best >= 20], ['clean', 'Satu ronde tanpa meteor, skor 200+', d => d.clean >= 1]];
+save.garden ??= { tier: 0, level: 0, best: 0 };
+const gday = () => { if (save.garden.day?.date !== today()) save.garden.day = { date: today(), rounds: 0, best: 0, clean: 0, paid: [] }; return save.garden.day; };
+
+const hud = el('position:fixed;top:10px;left:10px;right:10px;display:none;gap:8px;flex-wrap:wrap'), pad = el('position:fixed;bottom:14px;left:0;right:0;display:none;gap:10px;justify-content:center');
+const info = button(hud, '', () => {}); button(hud, 'Misi Taman', () => quests()); button(hud, 'Jeda', () => pause());
+button(hud, 'Kamera nyala/mati', () => { save.useCam = !save.useCam; gpose = ''; persist(); toast(save.useCam ? 'Kamera aktif' : 'Kamera mati'); });
+button(hud, 'Kembali ke Cloudland', () => { endGarden(); go(); });
+const enterBtn = button(hud, 'Tekan E untuk Berburu Bintang', () => menu());
+const inGarden = () => s.mode === 'garden' || s.mode === 'hunt';
+const paused = () => panel.style.display !== 'none';
+let R = null, gpose = '', lane = 1;
+const nudge = d => lane = Math.max(0, Math.min(2, lane + d));
+const hop = () => { if (!me.y) { me.vy = 9; sfx.jump(); } }, crouch = () => { me.duck = .8; };
+button(pad, '◀', () => nudge(-1)); button(pad, 'Lompat', hop); button(pad, 'Tunduk', crouch); button(pad, '▶', () => nudge(1));
+function goGarden() { actions.home(); show(); s.mode = 'garden'; night.add(hero.root); Object.assign(me, { x: 0, y: 0, vy: 0, z: 7 }); held.clear(); target = null; hud.style.display = 'flex'; toast('Selamat datang di Taman Cahaya Bintang!'); }
+function clearRound() { R?.things.forEach(t => night.remove(t.o)); R = null; pad.style.display = 'none'; }
+function endGarden() { clearRound(); close(); hud.style.display = 'none'; scene.add(hero.root); }
+const pause = () => open('Jeda', [['Lanjutkan', close], ...(R ? [['Akhiri ronde', () => { clearRound(); s.mode = 'garden'; close(); }]] : [])]);
+function menu() {
+  open('Berburu Bintang', [['Tangkap bintang. Hindari meteor merah. Lompat untuk bintang emas, tunduk untuk meteor yang melintas.', () => {}],
+    ...LEVELS.map((l, i) => i <= save.garden.level ? [`Mulai: ${l.name}`, () => startHunt(i)] : [`🔒 ${l.name}: ${i === 1 ? 'selesaikan satu ronde Pemula' : 'raih skor 300 di Menengah'}`, () => {}])]);
+}
+function quests() {
+  const d = gday(), t = save.garden.tier;
+  open('Misi Taman', [...TIERS.map(([n, , p], i) => [`${i < t ? '✅' : i === t ? '⭐' : '🔒'} ${n} (+${p})`, () => {}]), ...DAILY.map(([id, n]) => [`${d.paid.includes(id) ? '✅' : '🌙'} Harian: ${n} (+8)`, () => {}])]);
+}
+function startHunt(level) {
+  clearRound(); close(); s.mode = 'hunt'; lane = 1; Object.assign(me, { x: 0, y: 0, vy: 0, duck: 0, z: 5 }); pad.style.display = 'flex';
+  R = { level, time: 0, next: 1, score: 0, stars: 0, gold: 0, hits: 0, chains: 0, chain: null, wave: 1, things: [], n: 0 };
+  toast('Gelombang 1');
+}
+function spawnItem(type, col, chain) {
+  const o = type === 'meteor' || type === 'side' ? new THREE.Mesh(gem, glow('#ff6b6b')) : createStar();
+  if (type === 'meteor' || type === 'side') o.scale.set(.6, .6, .6); else if (type === 'gold') o.scale.set(1.5, 1.5, 1.5); else if (chain) o.children[0].material = glow('#8ff0ff');
+  const fly = type === 'gold' || type === 'side', dir = Math.random() < .5 ? 1 : -1;
+  o.position.set(fly ? -9 * dir : (col - 1) * 3.5, fly ? (type === 'gold' ? 3.6 : 1.7) : 9, 5);
+  night.add(o); const t = { o, type, col, chain, dir }; R.things.push(t); return t;
+}
+function wave() {
+  const l = LEVELS[R.level], k = Math.random(), col = Math.random() * 3 | 0;
+  R.n++;
+  if (R.n % 6 === 0) { const c = { left: l.chain, size: l.chain, broken: false }, start = Math.random() * 3 | 0; for (let i = 0; i < l.chain; i++) spawnItem('star', [0, 1, 2, 1][(start + i) % 4], c).o.position.y = 9 + i * 2.2; toast('Rangkaian! Tangkap semuanya.'); return l.chain * .5; }
+  if (R.n % 5 === 0) spawnItem('gold', col);
+  else if (k < l.side) spawnItem('side', col);
+  else if (k < l.side + l.meteor) { spawnItem('meteor', col); spawnItem('star', (col + 1) % 3); }
+  else spawnItem('star', col);
+  return 0;
+}
+function finish() {
+  const r = R, d = gday(), rewards = []; let pay = Math.min(5, Math.floor(r.score / 150));
+  if (pay) rewards.push(`Hadiah ronde: +${pay} bintang`);
+  d.rounds++; d.best = Math.max(d.best, r.stars); if (!r.hits && r.score >= 200) d.clean++;
+  for (const [id, n, ok] of DAILY) if (!d.paid.includes(id) && ok(d)) { d.paid.push(id); pay += 8; rewards.push(`Misi harian: ${n} (+8)`); }
+  const t = TIERS[save.garden.tier]; if (t && t[1](r)) { save.garden.tier++; pay += t[2]; rewards.push(`Misi: ${t[0]} (+${t[2]})`); }
+  if (r.level === 0) save.garden.level = Math.max(save.garden.level, 1); if (r.level === 1 && r.score >= 300) save.garden.level = 2;
+  save.garden.best = Math.max(save.garden.best, r.score); save.wallet += pay; persist(); sfx.level(); clearRound(); s.mode = 'garden';
+  open('Ronde Selesai!', [`Skor: ${r.score} (terbaik ${save.garden.best})`, `Bintang tertangkap: ${r.stars}`, `Bintang emas: ${r.gold}`, `Rangkaian utuh: ${r.chains} • Kena meteor: ${r.hits}`, ...rewards, `Total hadiah: +${pay} bintang`].map(x => [x, () => {}]).concat([['Main Lagi', () => startHunt(r.level)], ['Kembali ke Cloudland', () => { endGarden(); go(); }]]));
+}
+addEventListener('keydown', e => {
+  if (!inGarden()) return;
+  if (e.code === 'Escape') return paused() ? close() : pause();
+  if (paused()) return;
+  if (/Arrow|Key[WASD]|Space/.test(e.code)) e.preventDefault();
+  held.add(e.code); target = null;
+  if (e.code === 'Space') hop();
+  if (s.mode === 'hunt' && !e.repeat) { if (e.code === 'ArrowLeft' || e.code === 'KeyA') nudge(-1); if (e.code === 'ArrowRight' || e.code === 'KeyD') nudge(1); if (e.code === 'ArrowDown' || e.code === 'KeyS') crouch(); }
+  if (e.code === 'KeyE' && s.mode === 'garden' && Math.hypot(me.x, me.z + 8) < 3) { e.preventDefault(); menu(); }
+});
+$('c').addEventListener('pointerdown', e => { if (s.mode !== 'garden') return; ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera); const p = ray.ray.intersectPlane(floor, new THREE.Vector3()); if (p) target = p; });
+const otherPose = window.onPose;
+window.onPose = m => {
+  if (!inGarden()) return otherPose(m);
+  if (!save.useCam) return;
+  if (m === 'hilang') { gpose = ''; toast('Badan tidak terlihat. Tombol tetap bisa dipakai.'); if (R) pause(); return; }
+  gpose = m; if (paused()) return;
+  if (m === 'lompat') hop(); if (m === 'jongkok') crouch();
+  if (s.mode === 'hunt') { if (m === 'kiri') lane = 0; else if (m === 'kanan') lane = 2; else if (m === '') lane = 1; }
+};
+const otherFrame = window.hubFrame;
+window.hubFrame = dt => {
+  if (!inGarden()) return otherFrame(dt);
+  const stop = paused(), key = (...k) => k.some(c => held.has(c)) ? 1 : 0; let moving = false;
+  if (!stop) {
+    me.vy -= 24 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (!me.y) me.vy = 0; me.duck = Math.max(0, me.duck - dt);
+    if (gpose === 'jongkok') crouch();
+    if (R) {
+      me.x += ((lane - 1) * 3.5 - me.x) * Math.min(1, dt * 12); moving = true;
+      const l = LEVELS[R.level]; R.time += dt;
+      const w = Math.min(3, 1 + Math.floor(R.time / 20)); if (w !== R.wave) { R.wave = w; toast(`Gelombang ${w}`); }
+      const fast = 1 + (R.wave - 1) * .15;
+      if ((R.next -= dt) <= 0 && R.time < 58) { const extra = wave(); R.next = l.gap / fast + extra; }
+      for (const t of [...R.things]) {
+        const p = t.o.position, fly = t.type === 'gold' || t.type === 'side';
+        if (fly) p.x += t.dir * 18 / l.fall * .8 * fast * dt; else p.y -= 8 / l.fall * fast * dt;
+        t.o.rotation.y += dt * 3;
+        const touch = Math.abs(p.x - me.x) < .9 && (fly ? (t.type === 'gold' ? me.y > .8 : !(me.duck > 0)) : p.y < 1.9 && p.y > .6);
+        if (touch) {
+          if (t.type === 'meteor' || t.type === 'side') { R.hits++; R.score = Math.max(0, R.score - 30); sfx.bump(); toast('Kena meteor!'); }
+          else { sfx.star(); if (t.type === 'gold') { R.gold++; R.score += 40; } else { R.stars++; R.score += 10; } if (t.chain && !--t.chain.left && !t.chain.broken) { R.chains++; R.score += t.chain.size * 10; toast('Rangkaian utuh! Bonus!'); } }
+        } else if (fly ? Math.abs(p.x) < 10 : p.y > .3) continue;
+        else if (t.chain) t.chain.broken = true;
+        night.remove(t.o); R.things.splice(R.things.indexOf(t), 1);
+      }
+      info.textContent = `Skor ${R.score} • ${Math.max(0, Math.ceil(60 - R.time))} dtk`;
+      if (R.time >= 60 && !R.things.length) finish();
+    } else {
+      let vx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA') + (gpose === 'kanan') - (gpose === 'kiri'), vz = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW') - (gpose === 'jalan');
+      if (vx || vz) target = null; else if (target && Math.hypot(target.x - me.x, target.z - me.z) > .3) { vx = target.x - me.x; vz = target.z - me.z; }
+      const n = Math.hypot(vx, vz);
+      if (n) { moving = true; const nx = me.x + vx / n * 5 * dt, nz = me.z + vz / n * 5 * dt; if (Math.hypot(nx, nz + 2) > 2.4 && Math.hypot(nx, nz) < 13.5) { me.x = nx; me.z = nz; } hero.root.rotation.y = Math.atan2(-vx, -vz); }
+      info.textContent = `⭐ ${save.wallet}`;
+    }
+  }
+  if (R) hero.root.rotation.y = 0;
+  enterBtn.style.display = !R && Math.hypot(me.x, me.z + 8) < 3 ? '' : 'none';
+  hero.root.position.set(me.x, me.y, me.z); if (!stop) hero.animate({ mode: 'hub', y: me.y, duck: me.duck }, dt, moving);
+  const T = Date.now() / 1000; sky.material.opacity = .75 + Math.sin(T * 2) * .25; flies.position.y = Math.sin(T) * .4; spray.rotation.y = 0; spray.scale.y = 1 + Math.sin(T * 3) * .15;
+  if (R) { camera.position.set(0, 4.5, 16); camera.lookAt(0, 3, 0); } else { camera.position.set(me.x * .8, 6, me.z + 10); camera.lookAt(me.x * .8, 1.5, me.z - 3); }
+  renderer.render(night, camera); return true;
+};
 })();
 </script></body></html>
-Added to My Drive
-Displaying kode-game-v3.txt.
+Displaying kode-game-v4.txt.
